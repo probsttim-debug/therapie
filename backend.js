@@ -1,14 +1,17 @@
 // Anmeldung und gemeinsame Datenbank über Firebase. Stellt app.js dieselbe Schnittstelle bereit wie die Testversion.
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
-import {getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,sendPasswordResetEmail,signOut,deleteUser,reauthenticateWithCredential,EmailAuthProvider} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+import {initializeAuth,indexedDBLocalPersistence,browserLocalPersistence,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,sendPasswordResetEmail,signOut,deleteUser,reauthenticateWithCredential,EmailAuthProvider} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,getDoc,setDoc,deleteDoc,onSnapshot,terminate,clearIndexedDbPersistence} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import {firebaseConfig} from './firebase-config.js';
 
-const app=initializeApp(firebaseConfig),auth=getAuth(app); // bleibt auf dem Gerät angemeldet, bis man sich abmeldet
+const app=initializeApp(firebaseConfig),auth=initializeAuth(app,{persistence:[indexedDBLocalPersistence,browserLocalPersistence]}); // bleibt auf dem Gerät angemeldet, bis man sich abmeldet
 auth.languageCode='de';
 const db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
 const $=s=>document.querySelector(s),box=$('#app');
 const keep={get(){try{return localStorage.getItem('crew.code')}catch{return null}},set(v){try{v?localStorage.setItem('crew.code',v):localStorage.removeItem('crew.code')}catch{}}};
+
+// Wer auf diesem Gerät schon einmal drin war, muss beim Öffnen nicht auf die Prüfung warten
+const known={get(u){try{const [id,c]=(localStorage.getItem('crew.known')||'').split('|');return id===u?c:null}catch{return null}},set(u,c){try{u?localStorage.setItem('crew.known',u+'|'+c):localStorage.removeItem('crew.known')}catch{}}};
 
 // Einladungslink: …/#einladung-CODE
 const m=location.hash.match(/^#einladung-([\w]+)$/);
@@ -35,10 +38,12 @@ function screen(mode,msg=''){
 }
 // Zugang hat nur, wer mit gültigem Einladungscode beigetreten ist. Geprüft wird das auf dem Server.
 async function access(u){
+  const k=known.get(u.uid);
+  if(k){code=k;keep.set(null);getDoc(doc(db,'access',u.uid)).then(s=>{if(!s.exists()&&!s.metadata.fromCache&&!working){known.set(null);location.reload()}}).catch(()=>{});return true}
   const ref=doc(db,'access',u.uid),s=await getDoc(ref);
-  if(s.exists()){code=s.data().code;keep.set(null);return true}
+  if(s.exists()){code=s.data().code;known.set(u.uid,code);keep.set(null);return true}
   const c=keep.get();if(!c)return false;
-  await setDoc(ref,{code:c,at:Date.now()});code=c;keep.set(null);return true;
+  await setDoc(ref,{code:c,at:Date.now()});code=c;known.set(u.uid,c);keep.set(null);return true;
 }
 function start(u){
   if(started)return;started=true;
@@ -50,9 +55,9 @@ function start(u){
   const fail=e=>{console.error(e.code||e);CREW.onError?.(e)};
   const CREW=window.CREW={
     inviteLink:()=>location.origin+location.pathname+'#einladung-'+code,
-    async signOut(){await signOut(auth);try{await terminate(db);await clearIndexedDbPersistence(db)}catch{}location.replace(location.pathname)},
+    async signOut(){known.set(null);await signOut(auth);try{await terminate(db);await clearIndexedDbPersistence(db)}catch{}location.replace(location.pathname)},
     async deleteAccount(pw,wipe){try{await reauthenticateWithCredential(auth.currentUser,EmailAuthProvider.credential(auth.currentUser.email,pw))}catch(x){throw say(x)}
-      working=true;wipe();await new Promise(r=>setTimeout(r,1500));await deleteDoc(doc(db,'access',auth.currentUser.uid));await deleteUser(auth.currentUser);keep.set(null);location.replace(location.pathname)},
+      working=true;known.set(null);wipe();await new Promise(r=>setTimeout(r,1500));await deleteDoc(doc(db,'access',auth.currentUser.uid));await deleteUser(auth.currentUser);keep.set(null);location.replace(location.pathname)},
     readReceipt,findPlace
   };
   window.claude={use:async n=>n==='db'?wrap:n==='user'?{id:async()=>u.uid}:null};
