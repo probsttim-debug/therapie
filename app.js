@@ -66,7 +66,11 @@ const cents=s=>{let t=String(s).replace(/[€\s]/g,'');if(t.includes(','))t=t.re
 /* ---------- Abfragen ---------- */
 const events=()=>all('events').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
 const upcoming=()=>events().filter(e=>e.date>=plus(today(),-1));
-const vote=(e,w=me)=>get('rsvps',e+'_'+w)?.v||null;
+// Abwesenheiten stehen im eigenen Profil. Ohne eigene Antwort zählt man bei Treffen in der Zeit als nicht dabei
+const awayOn=(w,d)=>(M(w)?.away||[]).find(a=>a.from<=d&&d<=a.to);
+const awayAll=d=>all('members').filter(m=>awayOn(m.id,d)).map(m=>m.id);
+const span=a=>a.from===a.to?fmt(a.from):`${fmt(a.from)} bis ${fmt(a.to)}`;
+const vote=(e,w=me)=>get('rsvps',e+'_'+w)?.v||(awayOn(w,get('events',e)?.date)?'down':null);
 const going=e=>all('rsvps',r=>r.ev===e&&r.v==='up'&&M(r.who)).map(r=>r.who);
 const mine=()=>upcoming().filter(e=>vote(e.id)==='up');
 const cars=(e,d=dir)=>all('cars',c=>c.ev===e&&c.dir===d&&M(c.driver)).sort((a,b)=>a.id.localeCompare(b.id));
@@ -191,13 +195,16 @@ start(){
 },
 kalender(){
   month??=today().slice(0,7);const [y,m]=month.split('-').map(Number),first=new Date(y,m-1,1),off=(first.getDay()+6)%7,cells=Math.ceil((off+new Date(y,m,0).getDate())/7)*7;
-  let g='';for(let i=0;i<cells;i++){const d=new Date(y,m-1,1-off+i),k=iso(d),e=events().find(x=>x.date===k);
-    g+=`<button ${A('day',k)} aria-label="${d.toLocaleDateString('de-DE',{day:'numeric',month:'long'})}${e?', '+esc(e.title):''}" class="${d.getMonth()!==m-1?'off':''} ${k===today()?'today':''} ${e?'has '+tint(e.type):''}">${e?ill(e.type,26):''}${d.getDate()}</button>`}
-  const l=upcoming(),past=events().filter(e=>!l.includes(e)).reverse();
+  let g='';for(let i=0;i<cells;i++){const d=new Date(y,m-1,1-off+i),k=iso(d),e=events().find(x=>x.date===k),aw=awayAll(k);
+    g+=`<button ${A('day',k)} aria-label="${d.toLocaleDateString('de-DE',{day:'numeric',month:'long'})}${e?', '+esc(e.title):''}${aw.length?`, nicht da: ${esc(aw.map(mName).join(', '))}`:''}" class="${aw.includes(me)?'gone':''} ${d.getMonth()!==m-1?'off':''} ${k===today()?'today':''} ${e?'has '+tint(e.type):''}">${e?ill(e.type,26):''}${d.getDate()}${aw.length?`<b class="n">${aw.length}</b>`:''}</button>`}
+  const l=upcoming(),past=events().filter(e=>!l.includes(e)).reverse(),off2=all('members').flatMap(m=>(m.away||[]).filter(a=>a.to>=today()).map(a=>({...a,w:m.id}))).sort((a,b)=>a.from.localeCompare(b.from)),seen=g.includes('class="n"');
+  const aRow=a=>`<div class="row">${who(a.w,34)}<span class="grow">${span(a)}${a.note?`<br><span class="sub">${esc(a.note)}</span>`:''}</span>${a.w===me?`<button class="ico" style="background:none" ${A('sheet','away|'+a.id)} aria-label="Abwesenheit ${span(a)} ändern">${icon(I.edit,18)}</button>`:''}</div>`;
   return `<div class="pad"><div class="row between"><h1>${first.toLocaleDateString('de-DE',{month:'long'})}${y!==new Date().getFullYear()?' '+y:''}</h1><div class="row" style="gap:8px"><button class="ico" ${A('month',-1)} aria-label="Voriger Monat">${icon(I.back)}</button><button class="ico" ${A('month',1)} aria-label="Nächster Monat">${icon(I.next)}</button></div></div>
   <div class="cal">${['Mo','Di','Mi','Do','Fr','Sa','So'].map(x=>`<i>${x}</i>`).join('')}${g}</div>
-  <button class="btn" ${A('sheet','event')}>${icon(I.plus)}Neues Treffen</button>
+  ${seen?'<p class="sub legend"><b class="n">2</b>So viele sind an dem Tag nicht da</p>':''}
+  <div class="stack"><button class="btn" ${A('sheet','event')}>${icon(I.plus)}Neues Treffen</button><button class="btn alt" ${A('sheet','away')}>Ich bin nicht da</button></div>
   ${l.length?`<div class="stack"><h2>Gehst du mit?</h2>${l.map(evCard).join('')}</div>`:nothing('cake','Noch nichts geplant. Tippe auf einen Tag oder auf „Neues Treffen“.')}
+  ${off2.length?`<div class="stack"><h2>Wer ist wann nicht da?</h2><div class="card">${off2.slice(0,6).map(aRow).join('')}</div>${off2.length>6?`<details><summary>${off2.length-6} weitere</summary><div class="card">${off2.slice(6).map(aRow).join('')}</div></details>`:''}</div>`:''}
   ${past.length?`<div class="stack"><h2>Vorbei</h2><div class="card">${past.slice(0,8).map(e=>`<div class="row">${ill(e.type,34)}<button class="link grow" ${A('event',e.id)}>${esc(e.title)}</button><span class="sub">${fmt(e.date)}</span></div>`).join('')}</div></div>`:''}</div>`;
 },
 event(){
@@ -209,7 +216,7 @@ event(){
   return `<section class="hero" style="min-height:250px">${scene(e.type)}<div class="row between"><button class="ico" ${A('go','kalender')} aria-label="Zurück zum Kalender">${icon(I.back)}</button><button class="ico" ${A('sheet','event|'+e.id)} aria-label="Treffen bearbeiten">${icon(I.edit)}</button></div><div class="txt low"><h1>${esc(e.title)}</h1><span>${fmtLong(e.date)}, ab ${esc(e.time)} Uhr<br>${esc([e.spot,e.place].filter(Boolean).join(', '))}</span></div></section>
   <div class="pad"><div class="stack"><h2>Gehst du mit?</h2><div class="two">${big('up','Bin dabei',0,'var(--sky)')}${big('down','Diesmal nicht',1,'var(--pink)')}</div></div>
   <div class="stack">${ppl('Dabei',g)}${ppl('Nicht dabei',no)}${ppl('Noch offen',open)}</div>
-  ${v==='up'?`<div class="stack"><h2>Wie kommst du hin?</h2><div class="card">${opt('toFahrten','Ich will mitfahren',r?`Du sitzt bei ${esc(M(r.driver).name)}`:'Such dir einen Platz in einem Auto',!!r)}${opt('drive','Ich fahre','Nimm andere in deinem Auto mit',dr)}${opt('solo','Ich komme allein hin','Du wirst bei keiner Fahrt eingeplant',solo)}</div></div>`:v==='down'?'<p>Alles klar. Die Fahrt zu diesem Treffen erscheint bei dir nicht. Du kannst es dir jederzeit anders überlegen.</p>':''}</div>`;
+  ${v==='up'?`<div class="stack"><h2>Wie kommst du hin?</h2><div class="card">${opt('toFahrten','Ich will mitfahren',r?`Du sitzt bei ${esc(M(r.driver).name)}`:'Such dir einen Platz in einem Auto',!!r)}${opt('drive','Ich fahre','Nimm andere in deinem Auto mit',dr)}${opt('solo','Ich komme allein hin','Du wirst bei keiner Fahrt eingeplant',solo)}</div></div>`:v==='down'&&!get('rsvps',e.id+'_'+me)?`<p>Du hast dich für diese Zeit ausgetragen (${span(awayOn(me,e.date))}). Kannst du doch, tippe auf „Bin dabei“.</p>`:v==='down'?'<p>Alles klar. Die Fahrt zu diesem Treffen erscheint bei dir nicht. Du kannst es dir jederzeit anders überlegen.</p>':''}</div>`;
 },
 fahrten(){
   if(!arg||!get('events',arg))return rides();
@@ -371,8 +378,15 @@ async function savePick(f,e,d){
 }
 const dec=v=>Number(String(v).trim().replace(',','.'));
 function addWish(kind,name,more={}){if(all('wishes',w=>w.ev===ev&&w.kind===kind&&norm(w.name)===norm(name)).length)throw 'Das steht schon da. Gib dort einen Daumen hoch.';const i=uid();write('wishes',i,{ev,kind,name,by:me,...more});write('likes',i+'_'+me,{ev,wish:i,who:me})}
+const gone=d=>{const l=d?awayAll(d):[];return l.length?`An dem Tag nicht da: ${esc(l.map(mName).join(', '))}`:''};
 const F={
-event:{t:id=>id?'Treffen ändern':'Neues Treffen',b:id=>{const e=get('events',id)||{type:'disco',date:F.date||today(),time:'20:00'};return inp('Was steht an?','title',e.title,'maxlength="40" placeholder="Zum Beispiel Club"')+radios('Art','type',Object.entries(TYPES).map(([k,t])=>[k,ill(k,28)+t]),e.type)+`<div class="two">${inp('Datum','date',e.date,'type="date"')}${inp('Uhrzeit','time',e.time,'type="time"')}</div>`+placeIn('Ort',e.place)+inp('Genauer, wenn du magst','spot',e.spot,'maxlength="60" placeholder="Name vom Club, Adresse"')},
+day:{t:d=>fmtLong(d),b:d=>{const l=awayAll(d);return l.length?`<div class="stack"><strong>Nicht da</strong><div class="wrap">${l.map(w=>who(w,38)).join('')}</div></div>`:''},ok:'Treffen eintragen',extra:d=>{const a=awayOn(me,d);return `<button type="button" class="btn alt" ${A('awayDay',d)}>${a?'Meine Abwesenheit ändern':'Ich bin nicht da'}</button>`},s(f,d){F.date=d;sheet('event')}},
+away:{t:id=>id?'Abwesenheit ändern':'Wann bist du nicht da?',b:id=>{const d=F.date||today(),a=(M(me).away||[]).find(x=>x.id===id)||{from:d,to:d};return `<div class="two">${inp('Von','from',a.from,'type="date"')}${inp('Bis','to',a.to,'type="date"')}</div>`+inp('Grund, wenn du magst','note',a.note,'maxlength="30" placeholder="Zum Beispiel Urlaub" autocomplete="off"')+'<p class="sub">Das sehen alle in der Gruppe. Bei Treffen in dieser Zeit giltst du automatisch als nicht dabei, auch wenn sie erst später eingetragen werden.</p>'},ok:'Speichern',extra:id=>id?`<button type="button" class="btn bad" ${A('delAway',id)}>Löschen, ich bin doch da</button>`:'',
+  s(f,id){const from=need(f.from,'Wähle den ersten Tag.'),to=f.to||from;if(to<from)throw '„Bis“ liegt vor „Von“.';if(to<today())throw 'Der Zeitraum ist schon vorbei.';
+    const i=id||uid();patch('members',me,{away:[...(M(me).away||[]).filter(a=>a.id!==i&&a.to>=plus(today(),-60)),{id:i,from,to,note:f.note.trim()}]});
+    const yes=upcoming().filter(e=>e.date>=from&&e.date<=to&&get('rsvps',e.id+'_'+me)?.v==='up');if(yes.length)sheet('awayDrop',yes.map(e=>e.id).join(','));else toast('Du bist ausgetragen.')}},
+awayDrop:{t:()=>'Auch absagen?',b:x=>{const l=x.split(',').filter(e=>get('events',e));return `<p>Du bist ausgetragen, hast in der Zeit aber schon zugesagt: <strong>${esc(l.map(e=>get('events',e).title).join(', '))}</strong>.</p>${l.some(e=>all('cars',c=>c.ev===e&&c.driver===me).length)?'<p>Wenn du absagst, fällt auch dein Auto weg. Wer bei dir mitfährt, braucht dann einen neuen Platz.</p>':''}`},ok:'Ja, absagen',bad:1,extra:()=>`<button type="button" class="btn alt" ${A('close')}>Zusage behalten</button>`,s(f,x){x.split(',').forEach(e=>{leaveAll(e,me);write('rsvps',e+'_'+me,null);decide(e)});toast('Du hast abgesagt.')}},
+event:{t:id=>id?'Treffen ändern':'Neues Treffen',b:id=>{const e=get('events',id)||{type:'disco',date:F.date||today(),time:'20:00'};return inp('Was steht an?','title',e.title,'maxlength="40" placeholder="Zum Beispiel Club"')+radios('Art','type',Object.entries(TYPES).map(([k,t])=>[k,ill(k,28)+t]),e.type)+`<div class="two">${inp('Datum','date',e.date,'type="date"')}${inp('Uhrzeit','time',e.time,'type="time"')}</div><p class="sub" id="gone">${gone(e.date)}</p>`+placeIn('Ort',e.place)+inp('Genauer, wenn du magst','spot',e.spot,'maxlength="60" placeholder="Name vom Club, Adresse"')},
   ok:'Speichern',extra:id=>id?`<button type="button" class="btn bad" ${A('sheet','delEvent|'+id)}>Treffen löschen</button>`:'',
   async s(f,id){const t=need(f.title,'Gib dem Treffen einen Namen.');need(f.date,'Wähle ein Datum.');need(f.time,'Wähle eine Uhrzeit.');const o=get('events',id),L=await locate(f.place.trim()),n=id||uid();
     if(o&&o.time!==f.time)all('cars',c=>c.ev===id&&c.dir==='hin'&&c.time===o.time).forEach(c=>patch('cars',c.id,{time:f.time}));
@@ -434,7 +448,7 @@ const demoThumbs=on=>`<span class="thumb" ${on?'aria-pressed="true"':''}>${thumb
 const demoEv=(t,i,k,d,on)=>`<div class="ev ${k}">${ill(i,46)}<span class="grow"><strong>${t}</strong><br><span style="font-size:13px;font-weight:700">${d}</span></span>${demoThumbs(on)}</div>`;
 const TOUR=[
   ['Willkommen bei Therapie','Hier plant ihr alles zusammen: wann ihr euch trefft, wer fährt und wer was mitbringt. Was du einträgst, sehen alle in der Gruppe.',()=>`<div class="row" style="justify-content:center;flex-wrap:wrap;gap:8px">${[0,1,2,3,4,5,6,7].map(i=>face(i,58)).join('')}</div>`],
-  ['Kalender','Hier stehen alle Treffen, und jeder kann neue eintragen. Mit Daumen hoch bist du dabei, mit Daumen runter nicht.',()=>`<div class="stack">${demoEv('Club','disco','c1','Samstag',true)}${demoEv('Emma wird 19','cake','c0','nächste Woche',false)}</div>`],
+  ['Kalender','Hier stehen alle Treffen, und jeder kann neue eintragen. Mit Daumen hoch bist du dabei, mit Daumen runter nicht. Bist du mal weg, trägst du dich dort über „Ich bin nicht da“ im Voraus aus.',()=>`<div class="stack">${demoEv('Club','disco','c1','Samstag',true)}${demoEv('Emma wird 19','cake','c0','nächste Woche',false)}</div>`],
   ['Mitfahren','Wähl unter „Fahrten“ das Treffen und tippe in einem Auto auf „frei“. Dabei kannst du angeben, ob du zu Hause oder woanders abgeholt wirst. Hin- und Rückfahrt sind getrennt.',()=>demoCar([demoFree,demoSeat(3,'Max'),demoFree],[demoSeat(2,'Lena','fährt'),demoSeat(6,'Emma')])],
   ['Selbst fahren','Tippe auf „Ich fahre selbst“ und zieh die Namen in dein Auto, auch Gäste von außerhalb. Die App schlägt vor, wen du am besten mitnimmst, und schätzt die Route.',()=>`<div class="stack">${demoCar([demoSeat(3,'Max'),demoFree,demoFree],[demoSeat(0,'Du','fährst'),demoFree])}<div class="row" style="justify-content:center">${demoSeat(5,'Finn')}${demoSeat(8,'Sarah')}</div></div>`],
   ['Essen','Stimmt unter „Planen“ ab, was es gibt. Haben alle abgestimmt, steht es fest. Danach trägt jeder Wünsche ein, und die Zutaten werden für alle ausgerechnet.',()=>`<div class="stack"><div class="opt"><i style="width:70%"></i><span>Raclette</span><span>5</span></div><div class="opt"><i style="width:28%"></i><span>Pizza</span><span>2</span></div></div>`],
@@ -461,7 +475,8 @@ const act={
   allToList:x=>{everything(get('events',x)).forEach(([,,l])=>l.filter(i=>!i.ok&&!i.on).forEach(i=>addItem(x,i.n,i.buy,i.src)));toast('Steht auf der Einkaufsliste.')},
   up:x=>setVote(x,'up'),down:x=>setVote(x,'down'),
   month:x=>{const [y,m]=month.split('-').map(Number);month=iso(new Date(y,m-1+ +x,1)).slice(0,7);render()},
-  day:x=>{const l=events().filter(e=>e.date===x);if(l.length)return go('event',l[0].id);F.date=x;sheet('event')},
+  day:x=>{const l=events().filter(e=>e.date===x);if(l.length)return go('event',l[0].id);sheet('day',x)},
+  awayDay:x=>{const a=awayOn(me,x);F.date=x;sheet('away',a?.id)},delAway:x=>{patch('members',me,{away:(M(me).away||[]).filter(a=>a.id!==x)});close();toast('Gelöscht. Du giltst wieder als da.')},
   toFahrten:x=>{dir='hin';ev=x;go('fahrten',x)},tour:x=>tour(+x),tourEnd:()=>$('#tour').close(),back2:x=>go('fahrten',x),toEssen:x=>{plan='essen';open('planen',x)},toDrinks:x=>{plan='drinks';open('planen',x)},toEinkauf:x=>open('einkauf',x),
   drive:x=>{if(!M(me).canDrive){sheet('member',me);return toast('Stell zuerst „Kann fahren“ auf Ja.')}ev=x;go('auto',makeCar(x,view==='event'?'hin':dir))},
   solo:x=>{const r=get('rsvps',x+'_'+me);if(!r.solo)leaveAll(x,me);patch('rsvps',r.id,{solo:!r.solo})},
@@ -498,6 +513,8 @@ document.addEventListener('change',e=>{
   if(e.target.dataset.c==='item')patch('items',e.target.dataset.x,{done:e.target.checked});
   if(e.target.dataset.c==='drink')buyDrink(e.target.dataset.x);
   if(e.target.dataset.c==='undrink')write('drinks',e.target.dataset.x,null);
+  if(e.target.id==='f-date'&&$('#gone'))$('#gone').innerHTML=gone(e.target.value);
+  if(e.target.id==='f-from'&&$('#f-to')&&$('#f-to').value<e.target.value)$('#f-to').value=e.target.value;
   if(e.target.id==='photo-file'&&e.target.files[0])readReceipt(e.target.files[0]);
 });
 async function shrink(file){
@@ -551,6 +568,7 @@ function seed(id){
   const E=(i,t,ty,d,h,p,s,by)=>write('events',i,{title:t,type:ty,date:d,time:h,place:p,spot:s,by,demo:true});
   E(a,'Silvester','fire',y,'20:45','Erlangen','Partyraum',w.Jonas);E(b,'Club','disco',sat,'22:00','Erlangen','',w.Emma);E(c,'Emma wird 19','cake',plus(sat,7),'19:00','Forchheim','',w.Emma);
   const R=(e,x,v)=>write('rsvps',e+'_'+x,{ev:e,who:x,v});[id,...Object.values(w)].forEach(x=>R(a,x,'up'));['Max','Paul','Finn','Emma','Nico','Lena'].forEach(n=>R(b,w[n],'up'));R(b,w.Sarah,'down');['Emma','Jonas','Lena','Sarah'].forEach(n=>R(c,w[n],'up'));
+  write('members',w.Paul,{...M(w.Paul),away:[{id:uid(),from:plus(sat,5),to:plus(sat,9),note:'Skiurlaub'}]});
   const K=(e,d,x,t,r)=>write('cars',e+'_'+d+'_'+x,{ev:e,dir:d,driver:x,time:t,riders:r});K(a,'hin',w.Jonas,'20:45',[null,{who:w.Max},{who:w.Paul},null]);K(a,'hin',w.Lena,'20:45',[{who:w.Emma},null,null,null]);K(a,'rueck',w.Lena,'01:30',[{who:w.Emma},null,null,null]);K(b,'hin',w.Nico,'22:00',[{who:w.Finn},{guest:'Tobi'},null,null]);K(b,'hin',w.Lena,'22:00',[{who:w.Emma},null,null,null]);
   const f1=uid()+'1',f2=uid()+'2';write('foods',f1,{ev:a,title:'Raclette',by:w.Jonas});write('foods',f2,{ev:a,title:'Pizza',by:w.Finn});['Jonas','Lena','Max','Emma'].forEach(n=>write('votes',a+'_'+w[n],{ev:a,who:w[n],food:f1}));['Finn','Paul'].forEach(n=>write('votes',a+'_'+w[n],{ev:a,who:w[n],food:f2}));
   [['Max','Bier','bier',40,.5],['Emma','Sekt','wein',4,.75],['Lena','Cola','frei',6,1.5],['Paul','Orangensaft','frei',3,1],['Finn','Wodka','hart',2,.7]].forEach(([n,t,k,q,z],i)=>write('drinks',uid()+i,{ev:a,who:w[n],name:t,kind:k,count:q,size:z}));
