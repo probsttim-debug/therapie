@@ -53,9 +53,9 @@ a{color:var(--deep)}
 .hero>*:not(.scene){position:relative}
 .hero h1{font-size:44px;max-width:240px;overflow-wrap:anywhere;hyphens:auto}
 .hero .txt{margin-top:20px;display:flex;flex-direction:column;gap:5px;font-weight:700;font-size:15px;max-width:236px}
-.hero .crowd{margin-top:auto;padding-top:26px;display:flex;flex-wrap:wrap;gap:4px}
+.hero .crowd{margin-top:auto;padding-top:26px;display:flex;flex-wrap:wrap;gap:8px}
 .logo{font-weight:800;font-size:22px}
-.meBtn{border:3px solid #fff;border-radius:50%;padding:0;background:none}
+.meBtn{border:0;padding:0;background:none;color:inherit;min-width:44px;min-height:44px;display:grid;place-items:center}.hero .meBtn .face{box-sizing:content-box;border:3px solid #fff}
 
 /* Kacheln */
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -71,7 +71,10 @@ a{color:var(--deep)}
 .ev .open{border:0;background:none;padding:0;text-align:left;display:flex;flex-direction:column;gap:3px;flex:1}
 .ev .open strong{font-size:17px;overflow-wrap:anywhere;line-height:1.2}
 .ev .open>span{font-size:13px;font-weight:700}
-.mini{display:flex;align-items:center}.mini{padding-right:7px}.mini .face{margin-right:-7px}.mini b{margin-left:11px;font-size:13px}
+.who{display:inline-flex;flex-direction:column;align-items:center;gap:2px;flex:none;max-width:60px;min-width:34px}
+.who small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:1.25;font-weight:700}
+.hero .who small{background:rgba(20,32,107,.8);border-radius:7px;padding:1px 5px}.hero .meBtn .who{max-width:84px}.stop .who{margin:5px 0}.check{overflow-wrap:anywhere}
+.mini{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}.mini b{font-size:13px}
 .empty{background:var(--sf);border-radius:var(--r);padding:22px 18px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px}
 
 /* Kalender */
